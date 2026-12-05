@@ -383,7 +383,7 @@ def test_ready_only_checks_requested_batch(registry, registry_candidates):
 
 def test_quota_report(registry, registry_candidates):
     q = run(registry, registry_candidates).report["quota"]
-    assert q["ds"] == {"target": 25, "selected": 1, "pilot": 1, "main": 0, "expansion": 0}
+    assert q["ds"] == {"target": 25, "selected": 1, "pilot": 1, "main": 0, "expansion": 0, "popular": 0}
     assert q["analytics"]["selected"] == 1
     assert q["stats"]["selected"] == 0 and q["mgmt_sci"]["target"] == 20 and q["econ"]["target"] == 10
     # 06 §2.3 expansion quotas (2026-11-22), 57 in all.
@@ -606,9 +606,10 @@ def test_display_group_needs_a_cip_source(registry, registry_candidates):
     assert run(registry, registry_candidates).errors == []
 
 
-def test_cip_source_without_display_group_is_an_error(registry, registry_candidates):
+def test_cip_source_may_be_filled_without_a_display_group(registry, registry_candidates):
+    # 06 §3.1 (2026-12-05): the popular batch records the CIP basis of every program.
     set_cell(registry.programs, "program_id", "alpha-ms-datascience", "cip_source", "school_stated")
-    assert_error(run(registry, registry_candidates), "alpha-ms-datascience", "cip_source")
+    assert run(registry, registry_candidates).errors == []
 
 
 @pytest.mark.parametrize("group, source", [("finance", "inferred"), ("ds", "inferred"), ("fin_eng", "guessed")])
@@ -630,3 +631,64 @@ def test_manual_cadence_values(registry, registry_candidates):
     assert run(registry, registry_candidates).errors == []
     set_cell(registry.pages, "page_id", "pg-0001", "manual_cadence", "weekly")
     assert_error(run(registry, registry_candidates), "pg-0001", "manual_cadence")
+
+
+# --- popular batch (06 §2.9, 2026-12-05) -------------------------------------------
+
+def test_popular_is_a_batch(registry, registry_candidates):
+    set_cell(registry.programs, "program_id", "alpha-ms-datascience", "batch", "popular")
+    assert run(registry, registry_candidates).errors == []
+
+
+def non_target(registry, cip="30.3001", unitid="200001", name="Alpha University"):
+    """alpha-ms-datascience moved to a CIP that is not a candidate row (06 §2.9 owner exception)."""
+    for col, value in (("cip_code", cip), ("cip_group", ""), ("display_group", "ds"),
+                       ("cip_source", "school_stated"), ("unitid", unitid), ("institution_name", name)):
+        set_cell(registry.programs, "program_id", "alpha-ms-datascience", col, value)
+
+
+def test_non_target_cip_with_display_group_is_accepted(registry, registry_candidates):
+    non_target(registry)
+    result = run(registry, registry_candidates)
+    assert result.errors == []
+    assert result.report["quota"]["ds"]["selected"] == 1
+
+
+def test_non_target_cip_needs_display_group_and_source(registry, registry_candidates):
+    non_target(registry)
+    set_cell(registry.programs, "program_id", "alpha-ms-datascience", "display_group", "")
+    set_cell(registry.programs, "program_id", "alpha-ms-datascience", "cip_source", "")
+    assert_error(run(registry, registry_candidates), "alpha-ms-datascience", "not a row of candidates.csv")
+
+
+@pytest.mark.parametrize("kw, needle", [
+    ({"unitid": "999999", "name": "Nowhere College"}, "unitid"),
+    ({"name": "Alpha College"}, "institution_name"),
+    ({"cip": "30.30"}, "cip_code"),
+])
+def test_non_target_cip_still_needs_a_known_school_and_a_valid_code(registry, registry_candidates, kw, needle):
+    non_target(registry, **kw)
+    assert_error(run(registry, registry_candidates), "alpha-ms-datascience", needle)
+
+
+def test_empty_cip_group_on_a_candidate_row_is_an_error(registry, registry_candidates):
+    set_cell(registry.programs, "program_id", "alpha-ms-datascience", "cip_group", "")
+    set_cell(registry.programs, "program_id", "alpha-ms-datascience", "display_group", "ds")
+    set_cell(registry.programs, "program_id", "alpha-ms-datascience", "cip_source", "inferred")
+    assert_error(run(registry, registry_candidates), "alpha-ms-datascience", "cip_group")
+
+
+# --- fetch_override (06 §3.2, 2026-12-05) ------------------------------------------
+
+def test_fetch_override_values(registry, registry_candidates):
+    set_cell(registry.pages, "page_id", "pg-0001", "fetch_override", "manual")
+    set_cell(registry.programs, "program_id", "alpha-ms-datascience", "fetch_method", "manual")
+    assert run(registry, registry_candidates).errors == []
+    set_cell(registry.pages, "page_id", "pg-0001", "fetch_override", "auto")
+    assert_error(run(registry, registry_candidates), "pg-0001", "fetch_override")
+
+
+def test_fetch_override_makes_a_page_not_crawlable(registry, registry_candidates):
+    set_cell(registry.pages, "page_id", "pg-0001", "fetch_override", "manual")
+    result = run(registry, registry_candidates, ready=True, batch="pilot")
+    assert_error(result, "alpha-ms-datascience", "pg-0001", "manual_override")

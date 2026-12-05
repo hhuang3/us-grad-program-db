@@ -198,7 +198,7 @@ def _links(rows, store, registry, keywords, rules):
 
 def run_auto(registry, store, contact_email=None, client=None, clock=None, sleep=None, now=None,
              page_ids=None, dry_run=False, thresholds=None, rules=None, url_check=None,
-             max_bytes=MAX_BYTES, keywords=None, probe=None):
+             max_bytes=MAX_BYTES, keywords=None, probe=None, deadline_pages=frozenset()):
     email = contact_email or os.environ.get(CONTACT_ENV, "").strip()
     if not email:
         raise DownloadError(f"set {CONTACT_ENV} to a contact email before running snapshots")
@@ -265,7 +265,8 @@ def run_auto(registry, store, contact_email=None, client=None, clock=None, sleep
                        anomalies=_anomalies(rows, before, registry),
                        link_candidates=_links(rows, store, registry, keywords, rules),
                        not_included=not_included(registry, url_check),
-                       manual_due=len(manual_due(registry, store, today=now()[:10], url_check=url_check)))
+                       manual_due=len(manual_due(registry, store, today=now()[:10], url_check=url_check,
+                                                deadline_pages=deadline_pages)))
     finished = now()
     store.append_run({"run_id": run_id, "method": "auto", "started_at": started, "finished_at": finished,
                       **{c: result.counts[c] for c in CLASSES},

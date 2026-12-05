@@ -336,3 +336,43 @@ def test_manual_due_is_grouped_by_school_with_page_counts(reg, store):
     assert "## Alpha（3 页）" in md and "## alpha-ms-businessanalytics" not in md
     assert md.count("| pg-0003 |") == 1
     assert "alpha-ms-datascience" in md and "alpha-ms-businessanalytics" in md
+
+
+# --- popular batch: only deadline pages biweekly (07 §5.2, 2026-12-05) ------------
+
+@pytest.fixture
+def popular(reg):
+    p = reg.programs
+    p.loc[p.program_id == "alpha-ms-businessanalytics", "batch"] = "popular"
+    return reg
+
+
+def test_popular_pages_are_termly_even_with_an_auto_page(popular, store):
+    # pg-0002 is auto, so the old rule would keep both pages biweekly; pg-0004 is a requirements page.
+    assert cadence(manual_due(popular, store, today="2026-10-06")) == {"pg-0003": "每学期", "pg-0004": "每学期"}
+
+
+def test_popular_page_with_an_extracted_deadline_is_biweekly(popular, store):
+    due = manual_due(popular, store, today="2026-10-06", deadline_pages={"pg-0004"})
+    assert cadence(due) == {"pg-0003": "每学期", "pg-0004": "每两周"}
+
+
+@pytest.mark.parametrize("col, value", [("page_type", "deadlines"), ("manual_cadence", "biweekly")])
+def test_popular_deadline_page_types_are_biweekly(popular, store, col, value):
+    popular.pages.loc[popular.pages.page_id == "pg-0003", col] = value
+    assert cadence(manual_due(popular, store, today="2026-10-06"))["pg-0003"] == "每两周"
+
+
+def test_page_shared_with_another_batch_keeps_the_old_rule(popular, store):
+    # pg-0004 also serves the pilot program alpha-ms-datascience (not all-manual): old rule, biweekly.
+    popular.program_pages = pd.concat([popular.program_pages, pd.DataFrame(
+        [{"program_id": "alpha-ms-datascience", "page_id": "pg-0004", "scope_note": ""}])], ignore_index=True)
+    assert cadence(manual_due(popular, store, today="2026-10-06"))["pg-0004"] == "每两周"
+
+
+def test_deadline_pages_from_the_extraction_view():
+    from gradprog.snapshot.manual import deadline_pages
+    rows = [{"page_id": "pg-0001", "field": "deadline", "value_status": "found"},
+            {"page_id": "pg-0002", "field": "deadline", "value_status": "not_mentioned"},
+            {"page_id": "pg-0003", "field": "tuition_amount_usd", "value_status": "found"}]
+    assert deadline_pages(rows) == {"pg-0001"}

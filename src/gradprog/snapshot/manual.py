@@ -27,7 +27,15 @@ TERM_DATES = ((1, 15), (8, 15))   # each term's save is due from these dates on
 SAVE_NOTE_MARK = "人工保存"   # 07 §5.2: scope notes with this text are instructions for the manual save
 
 
-def manual_due(registry, store, today, url_check=None):
+POPULAR_BATCH = "popular"   # 07 §5.2 (2026-12-05): only pages with deadlines are saved every two weeks
+
+
+def deadline_pages(view_rows):
+    """Pages whose current extraction found a deadline (07 §5.2, rows of derived/current.csv)."""
+    return {r["page_id"] for r in view_rows if r["field"] == "deadline" and r["value_status"] == "found"}
+
+
+def manual_due(registry, store, today, url_check=None, deadline_pages=frozenset()):
     _, manual = page_sets(registry, url_check)
     ix = store.read_index()
     ok = ix[ix["classification"].isin(SUCCESS)]
@@ -35,16 +43,20 @@ def manual_due(registry, store, today, url_check=None):
     today_d = date.fromisoformat(today)
     full = _all_manual_programs(registry, manual, pages)
     progs = registry.programs.set_index("program_id")
+    popular = set(progs.index[progs["batch"] == POPULAR_BATCH])
     rows = []
     for p in manual:
         done = ok.loc[ok["page_id"] == p, "retrieved_at"]
         last = max(done) if len(done) else ""
-        cadence = _cadence(pages.loc[p], programs_of(registry, p), full)
+        mine = programs_of(registry, p)
+        if mine and all(m in popular for m in mine):
+            cadence = _popular_cadence(pages.loc[p], p in deadline_pages)
+        else:
+            cadence = _cadence(pages.loc[p], mine, full)
         if last and cadence == BIWEEKLY and (today_d - date.fromisoformat(last[:10])).days < DUE_DAYS:
             continue
         if last and cadence == TERMLY and date.fromisoformat(last[:10]) >= _term_start(today_d):
             continue
-        mine = programs_of(registry, p)
         school = progs.loc[mine[0], "institution_short"] or progs.loc[mine[0], "institution_name"]
         rows.append([school, ";".join(mine), p, pages.loc[p, "page_type"], cadence, pages.loc[p, "url"],
                      last[:10], _save_note(registry, p)])
@@ -69,6 +81,12 @@ def _cadence(page, programs, full):
     if page["page_type"] in BIWEEKLY_TYPES or page.get("manual_cadence", "") == "biweekly":
         return BIWEEKLY
     return TERMLY if programs and all(p in full for p in programs) else BIWEEKLY
+
+
+def _popular_cadence(page, has_deadline):
+    """07 §5.2 (2026-12-05): in the popular batch only pages that hold deadlines are saved every two weeks."""
+    biweekly = page["page_type"] == "deadlines" or page.get("manual_cadence", "") == "biweekly" or has_deadline
+    return BIWEEKLY if biweekly else TERMLY
 
 
 def _term_start(day):
