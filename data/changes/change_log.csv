@@ -23,3 +23,11 @@ date,page_id,program_id,application_info,fields,description
 2026-11-23,pg-0046,jhu-ma-economics,no,,另一个项目的截止日期（1 月 15 日改为 1 月 1 日）和写作样本要求更新；Economics 条目没有变化
 2026-11-23,pg-0053,columbia-ma-statistics,no,,伊朗申请者说明的措辞调整
 2026-11-23,pg-0039,uiuc-ms-statistics,no,,“Financial Support”标题改名；上次人工保存混入的网页翻译插件文字这次没有
+2026-11-29,pg-0026,bu-ms-businessanalytics,no,,新增奖学金一节（录取时自动评审的奖学金、BU 校友 25% 学费奖学金）
+2026-11-29,pg-0068,washu-ms-businessanalytics,no,,删除奖学金自动评审和退伍军人奖学金的说明，改为 GI Bill 学费支持说明
+2026-11-29,pg-0154,nyu-ms-computerengineering,yes,,申请材料清单改写：不再列出申请费和可选推荐信，改为“各项目要求以申请系统为准”
+2026-11-29,pg-0267,nyu-ms-financialengineering,yes,gre,申请材料清单改写：1 分钟视频改为视频短文，不再列出申请费和可选推荐信；新增 Tandon 不要求 GRE 的说明
+2026-11-29,pg-0221,cincinnati-ms-informationsystems,yes,intake,海外国际学生只能申请全日制，不再限定秋季入学
+2026-11-29,pg-0131,ub-ms-computerscienceandengineering,no,,在读人数的统计日期更新，新增几段学院介绍
+2026-11-29,pg-0276,uw-ms-informationmanagement,no,,申请说明删除申请流程视频的链接
+2026-11-29,pg-0175,washu-ms-quantitativefinance,no,,删除奖学金自动评审和退伍军人奖学金的说明，改为 GI Bill 学费支持说明
