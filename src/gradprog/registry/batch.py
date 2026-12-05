@@ -61,10 +61,12 @@ def _row_problems(i, r):
     return out
 
 
-def add_programs(registry, proposals, candidates, added_at, label="expansion"):
+def add_programs(registry, proposals, candidates, added_at, batch="expansion"):
     """Register every program and page of a proposals file, or nothing (06 §8.1)."""
     from gradprog.registry.validate import validate
 
+    if batch not in t.REVIEW_BATCHES:
+        raise t.RegistryError(f"batch={batch!r} must be one of {list(t.REVIEW_BATCHES)} (06 §8.1)")
     work = copy.deepcopy(registry)
     problems, result = [], AddResult()
     known = set(work.programs["program_id"])
@@ -86,18 +88,20 @@ def add_programs(registry, proposals, candidates, added_at, label="expansion"):
                 problems.append(f"{pid}: {col} differs between its rows: {sorted(set(rows[col]))}")
         first = rows.iloc[0]
         key = (first["unitid"], first["cip_code"])
-        if key not in cand.index:
+        non_target = key not in cand.index and bool(first["display_group"]) and bool(first["cip_source"])
+        if key not in cand.index and not non_target:
             problems.append(f"{pid}: (unitid, cip_code)={key} is not a row of candidates.csv")
             continue
-        note = f"Proposed {added_at} ({label})." + (f" {first['note']}" if first["note"] else "")
+        note = f"Proposed {added_at} ({batch})." + (f" {first['note']}" if first["note"] else "")
         work.programs = pd.concat([work.programs, pd.DataFrame([{
             "program_id": pid, "unitid": first["unitid"], "cip_code": first["cip_code"],
-            "cip_group": cand.loc[key, "cip_group"], "institution_name": first["institution_name"],
+            "cip_group": "" if non_target else cand.loc[key, "cip_group"],   # 06 §2.9 owner exception
+            "institution_name": first["institution_name"],
             "institution_short": first["institution_short"], "institution_name_zh": "",
             "program_name": first["program_name"], "degree_type": first["degree_type"],
             "degree_label": first["degree_label"], "department": first["department"],
             "delivery_mode": first["delivery_mode"], "status": "backlog", "exclusion_reason": "",
-            "selection_note": note, "batch": "expansion", "fetch_method": "", "intake_terms": first["intake_terms"],
+            "selection_note": note, "batch": batch, "fetch_method": "", "intake_terms": first["intake_terms"],
             "added_at": added_at, "display_group": first["display_group"],
             "cip_source": first["cip_source"]}])], ignore_index=True)
         result.new_programs.append(pid)
@@ -176,9 +180,13 @@ def _page_line(page, tos, checks, reused=False):
             f"robots {page['robots_allowed']}，条款 {tos.get(page['domain'], '')}，网址检查 {check}")
 
 
+def _crawlable(p, pages, blocked):
+    """06 §5.2: crawl_allowed, not site-blocked and not set to manual by fetch_override (2026-12-05)."""
+    return pages.loc[p, "crawl_allowed"] == "true" and p not in blocked and pages.loc[p, "fetch_override"] != "manual"
+
+
 def _expected_fetch(page_ids, pages, blocked):
-    return "自动抓取" if all(pages.loc[p, "crawl_allowed"] == "true" and p not in blocked for p in page_ids) \
-        else "人工保存"
+    return "自动抓取" if all(_crawlable(p, pages, blocked) for p in page_ids) else "人工保存"
 
 
 def write_review(registry, candidates, proposals, url_check, on_date, title=""):
@@ -196,7 +204,7 @@ def write_review(registry, candidates, proposals, url_check, on_date, title=""):
     nominated = {pid for pid, v in zip(proposals["program_id"], proposals["nominated"]) if v == "yes"}
 
     review_programs = [pid for pid in dict.fromkeys(proposals["program_id"])
-                       if programs.loc[pid, "status"] == "backlog" and programs.loc[pid, "batch"] == "expansion"]
+                       if programs.loc[pid, "status"] == "backlog" and programs.loc[pid, "batch"] in t.REVIEW_BATCHES]
     additions = [(pid, p) for pid, ps in prop_pages.items() if pid not in review_programs for p in ps
                  if pages.loc[p, "url_status"] == "proposed"]
     page_domains = {pages.loc[p, "domain"] for ps in prop_pages.values() for p in ps}
@@ -266,7 +274,7 @@ def write_review(registry, candidates, proposals, url_check, on_date, title=""):
     for label, ids in (("按排序", [p for p in review_programs if p not in nominated]),
                        ("点名", [p for p in review_programs if p in nominated])):
         mine = pages_of(ids)
-        manual = [p for p in mine if not (pages.loc[p, "crawl_allowed"] == "true" and p not in blocked)]
+        manual = [p for p in mine if not _crawlable(p, pages, blocked)]
         likely = [p for p in mine if not (pages.loc[p, "robots_allowed"] == "yes" and p not in blocked
                                           and tos.get(pages.loc[p, "domain"]) in ("no_restriction", "not_checked"))]
         rule = "06 §2.8 上限 30%" if label == "按排序" else "按需求选入，不受比例限制"
@@ -421,7 +429,7 @@ def apply_review(registry, review, url_check, on, source="review"):
             raise t.RegistryError(f"unknown program in review: {pid}")
         if decision == "select":
             linked = list(pp.loc[pp["program_id"] == pid, "page_id"])
-            auto = all(pages.loc[p, "crawl_allowed"] == "true" and p not in blocked for p in linked)
+            auto = all(_crawlable(p, pages, blocked) for p in linked)
             progs.loc[mask, "status"] = "selected"
             progs.loc[mask, "fetch_method"] = "auto" if auto else "manual"
             progs.loc[mask, "selection_note"] = progs.loc[mask, "selection_note"] + \
@@ -440,11 +448,11 @@ def apply_review(registry, review, url_check, on, source="review"):
     def manual_share(section):
         ids = [p for p in selected if review.sections.get(p, "按排序") == section]
         mine = set(links.loc[links["program_id"].isin(ids), "page_id"])
-        manual = sum(not (pages.loc[p, "crawl_allowed"] == "true" and p not in blocked) for p in mine)
+        manual = sum(not _crawlable(p, pages, blocked) for p in mine)
         return {"manual": manual, "total": len(mine)}
     timed = [v for v in review.minutes.values()]
     decided = set(review.programs) | set(review.pages)
-    pending_programs = [pid for pid in progs.loc[(progs["batch"] == "expansion") & (progs["status"] == "backlog"),
+    pending_programs = [pid for pid in progs.loc[progs["batch"].isin(t.REVIEW_BATCHES) & (progs["status"] == "backlog"),
                                                  "program_id"] if pid not in decided]
     pending_pages = [p for p in registry.pages.loc[registry.pages["url_status"] == "proposed", "page_id"]
                      if p not in decided and p not in set(registry.program_pages.loc[

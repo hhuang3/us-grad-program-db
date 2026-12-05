@@ -127,7 +127,7 @@ def _registry_batch(args):
     uc_path = REGISTRY / "url_check.csv"
     if args.registry_command == "add-program":
         proposals = batch.read_proposals(args.source)
-        result = batch.add_programs(reg, proposals, candidates, today)
+        result = batch.add_programs(reg, proposals, candidates, today, batch=args.batch)
         tables.save_registry(reg, REGISTRY)
         print(f"registered {len(result.new_programs)} programs, {len(result.new_pages)} pages, "
               f"{len(result.new_domains)} new domains; reused {len(result.reused)} links, "
@@ -156,9 +156,16 @@ def _registry_batch(args):
     tables.save_registry(reg, REGISTRY)
     for key, value in summary.items():
         print(f"{key}: {value}")
-    result = validate(reg, candidates, ready=True, batch="expansion", url_check=url_check)
-    _print_validation(result)
-    if result.errors:
+    progs = reg.programs.set_index("program_id")
+    batches = sorted({progs.loc[pid, "batch"] for pid in review.programs if pid in progs.index}
+                     & set(tables.REVIEW_BATCHES)) or ["expansion"]
+    failed = False
+    for b in batches:   # 06 §8.3: every batch of the reviewed programs (2026-12-05)
+        print(f"--- validate --ready --batch {b}")
+        result = validate(reg, candidates, ready=True, batch=b, url_check=url_check)
+        _print_validation(result)
+        failed = failed or bool(result.errors)
+    if failed:
         raise SystemExit(1)
 
 
@@ -189,6 +196,19 @@ def _print_validation(result):
     print(f"\n{len(result.errors)} error(s), {len(result.warnings)} warning(s)")
 
 
+def _deadline_pages():
+    """Pages whose current extraction found a deadline (07 §5.2, 2026-12-05); empty before the first extraction."""
+    import csv
+
+    from gradprog.snapshot.manual import deadline_pages
+
+    path = EXTRACTION / "derived" / "current.csv"
+    if not path.exists():
+        return frozenset()
+    with path.open(encoding="utf-8", newline="") as f:
+        return frozenset(deadline_pages(csv.DictReader(f)))
+
+
 def _url_check():
     import pandas as pd
 
@@ -215,7 +235,8 @@ def cmd_snapshot(args):
         from gradprog.snapshot.fetch import NetworkUnavailable
 
         try:
-            result = run_auto(reg, store, page_ids=args.page, dry_run=args.dry_run, url_check=_url_check())
+            result = run_auto(reg, store, page_ids=args.page, dry_run=args.dry_run, url_check=_url_check(),
+                              deadline_pages=_deadline_pages())
         except NetworkUnavailable as e:   # 07 §5.1: skip quietly; the next scheduled run tries again
             print(f"run skipped: {e}")
             return 75
@@ -232,7 +253,7 @@ def cmd_snapshot(args):
         from gradprog.snapshot.manual import manual_due, render_manual_due
 
         today = args.on or datetime.now(timezone.utc).date().isoformat()
-        due = manual_due(reg, store, today=today, url_check=_url_check())
+        due = manual_due(reg, store, today=today, url_check=_url_check(), deadline_pages=_deadline_pages())
         path = SNAPSHOTS / "manual_due.md"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(render_manual_due(due), encoding="utf-8")
@@ -399,6 +420,8 @@ def build_parser():
     ap.add_argument("--title", help="subtitle of the review checklist")
     ap.add_argument("--on", help="registration date (default today, UTC)")
     ap.add_argument("--force", action="store_true", help="overwrite an existing review checklist")
+    ap.add_argument("--batch", choices=["expansion", "popular"], default="expansion",
+                    help="batch of the new programs (06 §2.8, §2.9)")
     ar = rsub.add_parser("apply-review", help="apply the decisions in a review checklist (06 §8.3)")
     ar.add_argument("review_file")
     ar.add_argument("--on", help="decision date (default today, UTC)")
@@ -407,7 +430,7 @@ def build_parser():
     cu.add_argument("--page", action="append", help="only check this page_id (repeatable)")
     v = rsub.add_parser("validate", help="validate the registry")
     v.add_argument("--ready", action="store_true", help="Phase 3 readiness checks")
-    v.add_argument("--batch", choices=["pilot", "main", "expansion"], help="batch for --ready")
+    v.add_argument("--batch", choices=["pilot", "main", "expansion", "popular"], help="batch for --ready")
     reg.set_defaults(func=cmd_registry)
 
     snap = sub.add_parser("snapshot", help="Phase 3 snapshots and change detection (07)")

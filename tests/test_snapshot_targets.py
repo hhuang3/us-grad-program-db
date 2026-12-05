@@ -48,3 +48,12 @@ def test_retired_pages_are_neither_fetched_nor_listed(registry):
     auto, manual = page_sets(registry)
     assert auto == ["pg-0001"] and manual == ["pg-0003"]
     assert not_included(registry) == []
+
+
+def test_fetch_override_moves_a_crawlable_page_to_manual(registry):
+    # 06 §3.2 / 07 §3 (2026-12-05): e.g. a page that needs JavaScript rendering.
+    p = registry.programs
+    p.loc[p.program_id == "alpha-ms-datascience", "fetch_method"] = "manual"
+    registry.pages.loc[registry.pages.page_id == "pg-0001", "fetch_override"] = "manual"
+    auto, manual = page_sets(registry)
+    assert "pg-0001" not in auto and "pg-0001" in manual

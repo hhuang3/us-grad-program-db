@@ -32,7 +32,7 @@ ENUMS = {
 OPTIONAL_ENUMS = {
     "programs": {"degree_type": t.DEGREE_TYPES, "exclusion_reason": t.EXCLUSION_REASONS,
                  "display_group": tuple(GROUP_ORDER), "cip_source": t.CIP_SOURCES},
-    "pages": {"manual_cadence": t.MANUAL_CADENCES},
+    "pages": {"manual_cadence": t.MANUAL_CADENCES, "fetch_override": t.FETCH_OVERRIDES},
     "domains": {"robots_status": t.ROBOTS_STATUSES, "robots_allows_registered_paths": t.ROBOTS_SUMMARIES},
 }
 KEYS = {"programs": "program_id", "pages": "page_id", "domains": "domain"}
@@ -88,7 +88,7 @@ def site_blocked_pages(url_check):
     return forbidden | site_challenge_pages(url_check)
 
 
-def _crawl_reason(robots_allowed, robots_status, tos_status, blocked_403, challenge=False):
+def _crawl_reason(robots_allowed, robots_status, tos_status, blocked_403, challenge=False, override=False):
     if robots_allowed == "not_checked":
         return "not_checked"
     if robots_allowed == "no":
@@ -99,6 +99,8 @@ def _crawl_reason(robots_allowed, robots_status, tos_status, blocked_403, challe
         return "site_challenge"
     if blocked_403:
         return "site_blocked_403"
+    if override:
+        return "manual_override"
     return "stale"
 
 
@@ -112,11 +114,13 @@ class _Crawl:
         self.challenge = site_challenge_pages(url_check)
 
     def ok(self, page_id, page):
-        return page["crawl_allowed"] == "true" and page_id not in self.blocked
+        return (page["crawl_allowed"] == "true" and page_id not in self.blocked
+                and page.get("fetch_override", "") != "manual")   # 06 §3.2 (2026-12-05)
 
     def reason(self, page_id, page):
         return _crawl_reason(page["robots_allowed"], self.robots.get(page["domain"]), self.tos.get(page["domain"]),
-                             page_id in self.blocked, page_id in self.challenge)
+                             page_id in self.blocked, page_id in self.challenge,
+                             page.get("fetch_override", "") == "manual")
 
 
 def _check_columns(registry, errors):
@@ -191,12 +195,34 @@ def _check_display_names(registry, errors, warnings):
             errors.append(f"programs: {pid}: no degree abbreviation in program_name; fill degree_label, such as MQE")
 
 
+CIP_CODE = re.compile(r"^\d{2}\.\d{4}$")
+
+
+def _non_target_exception(r):
+    """06 §2.9 (2026-12-05): an owner-approved CIP outside the targets has no cip_group and a display group."""
+    return r.cip_group == "" and bool(r.display_group) and bool(r.cip_source)
+
+
+def _check_non_target(r, schools, errors):
+    pid = r.program_id
+    if r.unitid not in schools:
+        errors.append(f"programs: {pid}: unitid {r.unitid!r} is not a school in candidates.csv (06 §2.9)")
+    elif r.institution_name != schools[r.unitid]:
+        errors.append(f"programs: {pid}: institution_name={r.institution_name!r} differs from candidates.csv "
+                      f"({schools[r.unitid]!r})")
+    if not CIP_CODE.match(r.cip_code):
+        errors.append(f"programs: {pid}: cip_code={r.cip_code!r} must look like NN.NNNN")
+
+
 def _check_programs(registry, candidates, errors):
     cand = candidates.set_index(["unitid", "cip_code"])
+    schools = dict(zip(candidates["unitid"], candidates["institution_name"]))
     for r in registry.programs.itertuples(index=False):
         pid = r.program_id
         key = (r.unitid, r.cip_code)
-        if key not in cand.index:
+        if key not in cand.index and _non_target_exception(r):
+            _check_non_target(r, schools, errors)
+        elif key not in cand.index:
             errors.append(f"programs: {pid}: (unitid, cip_code)={key} is not a row of candidates.csv")
         else:
             row = cand.loc[key]
@@ -206,9 +232,8 @@ def _check_programs(registry, candidates, errors):
                                   f"({row[col]!r})")
         if r.display_group and r.display_group == r.cip_group:
             errors.append(f"programs: {pid}: display_group={r.display_group!r} equals cip_group; leave it empty")
-        if bool(r.display_group) != bool(r.cip_source):
-            errors.append(f"programs: {pid}: cip_source is required with a display_group and must be empty "
-                          "without one (06 §3.1)")
+        if r.display_group and not r.cip_source:
+            errors.append(f"programs: {pid}: cip_source is required with a display_group (06 §3.1)")
         if r.status == "excluded":
             if not r.exclusion_reason:
                 errors.append(f"programs: {pid}: excluded rows need an exclusion_reason")
@@ -335,7 +360,7 @@ def _report(registry, crawl):
     sel_shown = shown[sel.index]
     quota = {g: {"target": QUOTAS[g], "selected": int((sel_shown == g).sum()),
                  "pilot": int(((sel_shown == g) & (sel["batch"] == "pilot")).sum()),
-                 **{b: int(((sel_shown == g) & (sel["batch"] == b)).sum()) for b in ("main", "expansion")}}
+                 **{b: int(((sel_shown == g) & (sel["batch"] == b)).sum()) for b in ("main", "expansion", "popular")}}
              for g in GROUP_ORDER}
     status_counts = {g: {s: int(((shown == g) & (progs["status"] == s)).sum()) for s in t.STATUSES}
                      for g in GROUP_ORDER}

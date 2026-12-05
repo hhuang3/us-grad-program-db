@@ -410,3 +410,37 @@ def test_display_group_is_registered_and_groups_the_review(registry, proposals, 
     review = write_review(registry, candidates, proposals, None, DAY, title="t")
     assert review.index("## 组 ece") < review.index("#### 项目 kappa-ms-computerscience")
     assert "名额 10" in review.split("## 组 ece")[1]
+
+
+# --- popular batch (06 §2.9, 2026-12-05) -------------------------------------------
+
+def test_add_programs_into_the_popular_batch_and_review_them(registry, proposals, candidates):
+    add_programs(registry, proposals, candidates, DAY, batch="popular")
+    p = registry.programs.set_index("program_id")
+    assert p.loc["kappa-ms-computerscience", "batch"] == "popular"
+    review = write_review(registry, candidates, proposals, None, DAY)
+    assert "#### 项目 kappa-ms-computerscience" in review and "#### 项目 alpha-ms-computerscience" in review
+
+
+def test_add_programs_rejects_an_unknown_batch(registry, proposals, candidates):
+    with pytest.raises(RegistryError, match="batch"):
+        add_programs(registry, proposals, candidates, DAY, batch="pilot")
+
+
+def test_non_target_cip_is_registered_with_an_empty_cip_group(registry, proposals, candidates):
+    mask = proposals["program_id"] == "kappa-ms-computerscience"
+    proposals.loc[mask, ["cip_code", "display_group", "cip_source"]] = ["30.3001", "ds", "school_stated"]
+    add_programs(registry, proposals, candidates, DAY, batch="popular")
+    p = registry.programs.set_index("program_id")
+    assert (p.loc["kappa-ms-computerscience", "cip_group"], p.loc["kappa-ms-computerscience", "display_group"]) \
+        == ("", "ds")
+    assert validate(registry, candidates).errors == []
+    review = write_review(registry, candidates, proposals, None, DAY)
+    block = review.split("#### 项目 kappa-ms-computerscience")[1]
+    assert "不在候选清单" in block and review.index("## 组 ds") < review.index("#### 项目 kappa-ms-computerscience")
+
+
+def test_non_target_cip_without_display_group_is_rejected(registry, proposals, candidates):
+    proposals.loc[proposals["program_id"] == "kappa-ms-computerscience", "cip_code"] = "30.3001"
+    with pytest.raises(RegistryError, match="not a row of candidates.csv"):
+        add_programs(registry, proposals, candidates, DAY, batch="popular")

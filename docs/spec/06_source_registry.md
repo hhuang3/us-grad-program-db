@@ -1,6 +1,6 @@
 # 06 来源登记表（Phase 2）
 
-> 状态：v1.5（2026-11-23：§3.1 新增 `display_group`、`cip_source`，§3.2 新增 `manual_cadence`，§5.1、§8.1 相应修改）。v1.4（2026-11-23：§2.8 点名项目可按实际 CIP 登记，显示方向单独指定）。v1.3（2026-11-22：§2.8 比例上限只用于按排序选的一半；§5.2 JavaScript 验证页算拦截）。v1.2（2026-11-22：扩展批次，§2.3、§2.8、§6、§8）。v1.1（Phase 2a，2026-10-01 逐项确认）。原先标为待确认的补充设计均已确认；第 7 项（抓取许可的粒度）与第 9 项（MBA 匹配）按答复修订。
+> 状态：v1.7（2026-12-05：§2.9 改用 `batch = popular`，负责人可指定登记非目标 CIP，`cip_source` 可单独填写；§3.2 新增 `fetch_override`；§3.1、§5.1、§6、§8 相应修改）。v1.6（2026-12-05：§2.9 热门项目追加）。v1.5（2026-11-23：§3.1 新增 `display_group`、`cip_source`，§3.2 新增 `manual_cadence`，§5.1、§8.1 相应修改）。v1.4（2026-11-23：§2.8 点名项目可按实际 CIP 登记，显示方向单独指定）。v1.3（2026-11-22：§2.8 比例上限只用于按排序选的一半；§5.2 JavaScript 验证页算拦截）。v1.2（2026-11-22：扩展批次，§2.3、§2.8、§6、§8）。v1.1（Phase 2a，2026-10-01 逐项确认）。原先标为待确认的补充设计均已确认；第 7 项（抓取许可的粒度）与第 9 项（MBA 匹配）按答复修订。
 > 登记表是 Phase 3 抓取的**唯一输入**。本阶段不抓取项目页面内容；唯一允许访问大学网站的操作是读取 `robots.txt`，以及你明确要求时用搜索引擎查找候选 URL。
 
 ---
@@ -113,6 +113,18 @@
   - 名额（§2.3）、审核清单的分组（§8.2）和导出的“方向”（10）都按显示方向计：`display_group` 不为空时用它，否则用 `cip_group`。
 - 扩展批次不建标准答案集，质量靠审核队列和导出中的“待核实”兜底（08 §10、09 §1）。
 
+### 2.9 热门项目追加（2026-12-05）
+
+- 负责人点名一批热门项目（申请人多、顾问常被问到），追加到已有方向：`ds`、`analytics`（商业分析）、`stats`、`cs`、`ece`、`fin_eng`。流程同扩展批次：Claude 查官网确认项目存在、名称和学位，写提议表（§8.1），`add-program` 检查 robots 与网址并写出审核清单，负责人审核后 `apply-review`，再快照、抽取、导出。
+- 全部按点名处理：提议表每行 `nominated = yes`，`batch = popular`（`add-program --batch popular`；用单独的批次值，是因为人工保存频率按批次区分，07 §5.2）。不设名额，不受 §2.3 名额和 §2.8 人工保存比例的限制；`validate` 的名额报告照常按显示方向统计，超出名额只是报告。
+- 按实际 CIP 登记，沿用 §2.8 的例外：先查学校的 STEM OPT 项目清单等官方资料，写明了记为 `school_stated`，查不到时从该校在 candidates.csv 中的行里选最合理的一行，记为 `inferred`，依据写在 `note`。实际 CIP 所在的组和点名方向不同时，`display_group` 填点名方向（如 MSBA 报在 52.1301 下，显示为“商业分析”）；相同时 `display_group` 留空。本批次每个项目都填 `cip_source`，记录 CIP 的依据（§3.1）。
+- 实际 CIP 不在目标 CIP 中的先不登记，报告代码和它是否在 STEM 清单上。负责人决定仍然登记时（例外，2026-12-05）：`cip_code` 记学校写明的代码，`cip_group` 留空，`display_group` 填负责人指定的方向，`cip_source` 照常填写；`unitid` 必须是 candidates.csv 中已有的学校，`institution_name` 与之一致（§5.1）。首例：Duke MIDS（学校写明 30.3001 Computational Science，在 STEM 清单上），显示为数据科学。
+- 负责人也可以指定按学校没有写明、但 IPEDS 中存在的行登记，记为 `inferred`。首例：UCLA MAS in Statistics and Data Science，学校写明的“27.0600”不是有效的 6 位代码，按 UCLA 的 27.0599 行登记。
+- 项目已停办、改名或只有线上版的不登记，报告负责人；改名的按新名称提议并注明。
+- 同一所学校在同一显示方向已有项目时（例如 Columbia 的 `fin_eng` 已有 MSFE），照常提议并在 `note` 里注明，由负责人决定，不受 §2.8“同校同组只选一个”的限制。
+- 一个学位下有多个独立申请的项目时（§2.1，例如 UIUC 的 MS CS 和 MCS），分别提议，由负责人选。
+- 提议时一并估算人工保存负担：新增后每两周和每学期要人工保存的页数（07 §5.2），以及和现在相比的增加量。条款未判断的新域名按不可自动抓取计算（§8.2）。
+
 ## 3. 登记表结构
 
 所有表放在 `data/registry/`，CSV，UTF-8（无 BOM），`\n` 换行，**全部列按字符串读取**（`keep_default_na=False`）。日期为 `YYYY-MM-DD`，时间为 UTC `YYYY-MM-DDTHH:MM:SSZ`。
@@ -125,8 +137,8 @@
 |---|---|---|
 | `program_id` | 主键 | slug，见下；全表唯一；确定后不再改 |
 | `unitid` | IPEDS 机构 ID | 与 `cip_code` 一起必须构成 `data/ref/candidates.csv` 中的一行 |
-| `cip_code` | 对应的候选 CIP | `"NN.NNNN"` |
-| `cip_group` | 组 | 必须等于 candidates.csv 中该行的 `cip_group` |
+| `cip_code` | 对应的候选 CIP | `"NN.NNNN"`。§2.9 负责人指定的非目标 CIP 例外中，是学校写明的代码，不在 candidates.csv 中 |
+| `cip_group` | 组 | 必须等于 candidates.csv 中该行的 `cip_group`；§2.9 非目标 CIP 例外中为空（此时 `display_group` 必填） |
 | `institution_name` | 校名 | 必须等于 candidates.csv 中该行的 `institution_name` |
 | `institution_short` | 学校英文简称（2026-11-20 新增，2026-11-22 改为必填） | 如 `UVA`；由负责人确定；同一学校（`unitid`）的各行必须相同；`status = selected` 时必填。用于导出（10） |
 | `institution_name_zh` | 学校中文名（2026-11-20 新增） | 可空；填了时同一学校的各行必须相同，导出写成“简称 / 中文名” |
@@ -138,12 +150,12 @@
 | `status` | 状态 | `selected / excluded / backlog` |
 | `exclusion_reason` | 排除原因 | `mba / online_only / certificate / out_of_scope / duplicate / not_found / not_admitting / other`；`status = excluded` 时必填，否则必须为空 |
 | `selection_note` | 选入或排除的理由 | 自由文本；`status ∈ {selected, excluded}` 时必填 |
-| `batch` | 批次 | `pilot / main / expansion`（`expansion` 为 2026-11 的扩展批次，§2.8） |
+| `batch` | 批次 | `pilot / main / expansion / popular`（`expansion` 为 2026-11 的扩展批次，§2.8；`popular` 为 2026-12 的热门项目追加，§2.9） |
 | `fetch_method` | Phase 3 取得页面的方式（2026-10-03 新增） | `auto / manual`；`status = selected` 时必填，其他状态必须为空。`auto`：由抓取器自动抓取；`manual`：页面无法自动抓取（条款、robots.txt 或网站防护），由人工取得，具体流程在 P3 设计 |
 | `intake_terms` | 入学季（2026-10-12 新增） | `fall / spring / summer` 中的一个或多个，分号分隔，按 fall、spring、summer 的顺序，不重复（如 `fall;spring`）；`status = selected` 时必填，其他状态可空。由你填写，不由抓取或抽取写入。用途：P4 由日期推算学期时确定季节（08 §7.2）。根据页面提议、尚未核实的值，在 `selection_note` 中注明“intake_terms 未核实” |
 | `added_at` | 登记日期 | `YYYY-MM-DD` |
 | `display_group` | 显示方向（2026-11-23 新增，§2.8） | 通常为空。点名项目按实际 CIP 登记、方向与 `cip_group` 不同时填，取值同 `cip_group`，不能等于本行的 `cip_group`。名额、审核清单分组和导出用它代替 `cip_group` |
-| `cip_source` | CIP 的来源（2026-11-23 新增，§2.8） | `display_group` 不为空时必填，否则必须为空：`school_stated`（学校官方资料写明）/ `inferred`（查不到，由负责人指定） |
+| `cip_source` | CIP 的来源（2026-11-23 新增，§2.8） | `display_group` 不为空时必填；`display_group` 为空时可以填写（2026-12-05，§2.9 的项目都填），也可以为空：`school_stated`（学校官方资料写明）/ `inferred`（查不到，由负责人指定或按 IPEDS 推测） |
 
 **`program_id` 格式**：`{学校简称}-{学位}-{方向}`，如 `uwmadison-ms-statistics`。
 - 正则：`^[a-z0-9]+(-[a-z0-9]+){2,}$`（全小写 ASCII 字母和数字，用 `-` 分隔，至少 3 段）。
@@ -164,6 +176,7 @@
 | `crawl_allowed` | 是否允许 Phase 3 抓取本页 | **导出列**，`true / false`，规则见 §4.3 |
 | `added_at` | 登记日期 | `YYYY-MM-DD` |
 | `manual_cadence` | 人工保存频率的例外（2026-11-23 新增，07 §5.2） | 通常为空，按 07 §5.2 由页面类型决定。填 `biweekly` 时强制每两周保存（例如项目首页上也写了截止日期） |
+| `fetch_override` | 取得方式的例外（2026-12-05 新增，07 §3） | 通常为空。填 `manual` 时，页面即使可抓取也改为人工取得，例如自动抓取得到的正文为空、需要 JavaScript 渲染（连续 2 次 `fetch_error`，07 §7.1）。因此算“不可抓取”（§5.2 原因 7），关联的项目应为 `fetch_method = manual`。由负责人决定，并在 program_pages 的 `scope_note` 里写明原因 |
 
 **停用（`retired`，2026-10-06 新增）**：页面已不能作为来源（例如变为需要登录、已被删除），由你手动把 `url_status` 改为 `retired`。
 - 行和 `page_id` 保留（§5.1 “不删除”），已有快照历史不受影响；`add-page` 不能直接登记 `retired` 页面。
@@ -293,14 +306,14 @@ pages.csv 中某页 `crawl_allowed = true` 当且仅当：
 - 4 张表的列名和列顺序与 §3 完全一致。
 - 主键唯一：`programs.program_id`、`pages.page_id`、`pages.url`、`domains.domain`、`program_pages` 的 `(program_id, page_id)`。
 - 外键：
-  - `(unitid, cip_code)` ∈ candidates.csv；`cip_group`、`institution_name` 与 candidates.csv 一致；
+  - `(unitid, cip_code)` ∈ candidates.csv；`cip_group`、`institution_name` 与 candidates.csv 一致。例外（§2.9，2026-12-05）：`cip_group` 为空、`display_group` 和 `cip_source` 都已填写时，`(unitid, cip_code)` 可以不在 candidates.csv 中，但 `unitid` 必须在其中，`institution_name` 与该校一致，`cip_code` 为 `NN.NNNN` 格式；
   - `pages.domain` ∈ domains.csv；
   - program_pages 的两端都存在。
 - `program_pages.scope_note` 不得包含换行符。
 - `url_status = retired` 的页面：它的每一条 program_pages 记录，`scope_note` 都必须以 `retired <YYYY-MM-DD>:` 开头（日期合法）（2026-10-06 新增）。
 - 枚举值合法；日期、时间格式合法。
 - `status` 与 `exclusion_reason`、`selection_note` 的组合合法（§3.1）。
-- `display_group` 为空或是合法的组，且不等于本行的 `cip_group`；`cip_source` 与 `display_group` 同时为空或同时填写（§3.1，2026-11-23）。
+- `display_group` 为空或是合法的组，且不等于本行的 `cip_group`；`display_group` 不为空时 `cip_source` 必填（§3.1，2026-11-23；2026-12-05 起 `cip_source` 可以单独填写）。
 - `program_id` 格式合法（§3.1）；占位记录规则（§2.1）。
 - `url` 为 https 且等于 `normalize_url(url)`；`domain = domain_of(url)`；`page_id` 格式合法。
 - 枚举：`robots_allowed ∈ {yes, no, not_checked}`，`crawl_allowed ∈ {true, false}`。
@@ -337,6 +350,7 @@ pages.csv 中某页 `crawl_allowed = true` 当且仅当：
 4. `tos_status ≠ no_restriction` → `tos`（条款）
 5. url_check 中最近一次为 HTTP 403 → `site_blocked_403`（网站防护 403）
 6. url_check 中最近一次为 JavaScript 验证页 → `site_challenge`（网站验证页）
+7. `fetch_override = manual` → `manual_override`（负责人指定人工取得，§3.2，2026-12-05）
 
 ### 5.3 报告（不报错）
 
@@ -357,8 +371,8 @@ pages.csv 中某页 `crawl_allowed = true` 当且仅当：
 | `gradprog registry derive` | 重算导出列（§4.2） |
 | `gradprog registry check-robots` | §4.1 |
 | `gradprog registry check-urls` | §4.4：检查 proposed 页面的状态码与跳转，写 `url_check.csv`，不改登记表 |
-| `gradprog registry validate [--ready --batch pilot]` | §5 |
-| `gradprog registry add-program --from <提议表>` | §8.1：按提议表一次登记多个项目和页面，检查 robots 与网址状态，写出审核清单 |
+| `gradprog registry validate [--ready --batch pilot\|main\|expansion\|popular]` | §5 |
+| `gradprog registry add-program --from <提议表> [--batch expansion\|popular]` | §8.1：按提议表一次登记多个项目和页面，检查 robots 与网址状态，写出审核清单 |
 | `gradprog registry apply-review <审核清单>` | §8.3：按你在清单里的决定更新登记表 |
 
 ---
@@ -386,7 +400,7 @@ pages.csv 中某页 `crawl_allowed = true` 当且仅当：
 - `tos_url`、`tos_hint`：新域名的条款页和 Claude 的初步判断，写在该域名第一次出现的行。`add-program` 把 `tos_url` 写入 domains.csv，`tos_status` 仍为 `not_checked`，由负责人在审核清单中判断。
 - 新项目的 `selection_note` 写“Proposed <日期> (expansion round 1)”加上 `note`；`fetch_method` 留空（backlog 不填）。
 - 网址已登记过的页面不新建，只给项目加关联（沿用研究生院页等共用页面）。
-- `gradprog registry add-program --from <提议表>`：一次登记表中所有项目（`status = backlog`、`batch = expansion`）和页面（`url_status = proposed`），再执行 `check-robots`（只查新页面所在的域名，包括已登记的域名；2026-11-22 修正，原先只查新域名，已有域名上的新页面会停在 `not_checked`）和 `check-urls`（只查新页面），最后写出审核清单。任何一行不合 §3 的规则就整批不登记，并列出全部问题。重复运行时跳过已登记的项目和页面。
+- `gradprog registry add-program --from <提议表>`：一次登记表中所有项目（`status = backlog`、`batch` 为 `--batch` 的值，默认 `expansion`；2026-12-05 新增 `popular`，§2.9）和页面（`url_status = proposed`），再执行 `check-robots`（只查新页面所在的域名，包括已登记的域名；2026-11-22 修正，原先只查新域名，已有域名上的新页面会停在 `not_checked`）和 `check-urls`（只查新页面），最后写出审核清单。任何一行不合 §3 的规则就整批不登记，并列出全部问题。重复运行时跳过已登记的项目和页面。
 
 ### 8.2 审核清单 `data/registry/review_<日期>.md`
 
@@ -408,5 +422,5 @@ pages.csv 中某页 `crawl_allowed = true` 当且仅当：
 - 只有 `select` 和 `confirm` 的页面变为 confirmed；`exclude` 项目的页面保持 proposed。
 - 没有填写决定的项目或页面不变，并在输出中列出。
 - “我要加的学校”不自动登记：Claude 为这些学校补提议表，再走一遍 §8.1。
-- 更新后执行 `validate --ready --batch expansion`。
+- 更新后对清单中项目所属的每个批次（`expansion`、`popular`）执行 `validate --ready --batch <批次>`。审核清单收录 `status = backlog`、`batch` 为 `expansion` 或 `popular` 的项目（2026-12-05）。
 
